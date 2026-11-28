@@ -14,8 +14,10 @@ class Settings(BaseSettings):
     # Database configuration (PostgreSQL)
     DATABASE_URL: str = ""
 
-    # Sarvam AI API credentials placeholder
+    # Sarvam AI API credentials & settings
     SARVAM_API_KEY: str = ""
+    SARVAM_STT_MODEL: str = "saaras:v4"
+    MAX_AUDIO_DURATION_SECONDS: float = 30.0
 
     # Allowed CORS origins
     CORS_ORIGINS: Union[list[str], str] = [

@@ -2,13 +2,17 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
+from app.routes.speech import router as speech_router
 from app.routes.translation import router as translation_router
 from app.schemas import HealthResponse, RootResponse
 
 # Initialize FastAPI application
 app = FastAPI(
     title=settings.APP_NAME,
-    description="MediTranslate is an AI-powered medical communication assistant enabling multilingual conversations between doctors and patients.",
+    description=(
+        "MediTranslate is an AI-powered medical communication assistant enabling "
+        "multilingual conversations between doctors and patients."
+    ),
     version=settings.APP_VERSION,
     debug=settings.DEBUG,
 )
@@ -24,6 +28,7 @@ app.add_middleware(
 
 # Include Routers
 app.include_router(translation_router)
+app.include_router(speech_router)
 
 
 @app.get(
@@ -31,12 +36,12 @@ app.include_router(translation_router)
     response_model=RootResponse,
     tags=["General"],
     summary="Root endpoint",
-    description="Returns a welcome message and the running status of the API."
+    description="Returns a welcome message and the running status of the API.",
 )
 async def read_root() -> RootResponse:
     return RootResponse(
         message="Welcome to MediTranslate API",
-        status="running"
+        status="running",
     )
 
 
@@ -45,9 +50,9 @@ async def read_root() -> RootResponse:
     response_model=HealthResponse,
     tags=["General"],
     summary="Health check endpoint",
-    description="Returns the operational health status of the API service."
+    description="Returns the operational health status of the API service.",
 )
 async def health_check() -> HealthResponse:
     return HealthResponse(
-        status="healthy"
+        status="healthy",
     )

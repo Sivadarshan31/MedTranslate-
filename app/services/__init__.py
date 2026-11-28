@@ -1,4 +1,15 @@
-"""
-Business logic and service layer package for MediTranslate.
-Service modules (e.g., Sarvam AI integration) will be implemented in subsequent milestones.
-"""
+from app.services.speech import (
+    AudioValidationError,
+    SarvamAPIError,
+    SarvamAuthenticationError,
+    SpeechServiceException,
+    transcribe_audio,
+)
+
+__all__ = [
+    "transcribe_audio",
+    "SpeechServiceException",
+    "AudioValidationError",
+    "SarvamAuthenticationError",
+    "SarvamAPIError",
+]
