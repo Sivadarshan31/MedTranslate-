@@ -8,11 +8,12 @@ MediTranslate facilitates real-time multilingual communication, initially suppor
 
 ---
 
-## Current Status: Milestone 3 Complete
+## Current Status: Milestone 3 Complete (with Restructured Test Architecture)
 
 - **Milestone 1:** Backend Architecture, Project Setup, and Core FastAPI Endpoints.
 - **Milestone 2:** Speech-to-Text (STT) Integration with Sarvam AI (`saaras:v4` in `transcribe` mode).
 - **Milestone 3:** Text Translation Integration with Sarvam AI (`sarvam-translate:v1`).
+- **Test Suite Restructuring:** Separated fast, mocked unit tests (zero API calls) from live Sarvam integration tests.
 - *(Future Milestones: Text-to-Speech).*
 
 ---
@@ -64,11 +65,23 @@ MedTranslate/
 │   └── database/                # Database engine and session configuration
 │       └── __init__.py
 │
-├── tests/                       # Automated test suite
-│   ├── test_speech.py           # Unit, validation, and live STT verification tests
-│   ├── test_translation.py      # Unit, validation, mock, and live Translation tests
-│   └── audio/                   # Generated test audio files (English, Hindi, edge cases)
+├── tests/                       # Separated Two-Tier Test Suite
+│   ├── unit/                    # Tier 1: Fast, offline, 100% mocked unit tests
+│   │   ├── test_general.py      # General endpoints (/, /health, /api/languages, /openapi.json)
+│   │   ├── test_speech.py       # STT validation & error handling (mocked Sarvam)
+│   │   └── test_translation.py # Translation validation & error handling (mocked Sarvam)
+│   │
+│   ├── live/                    # Tier 2: Real live integration tests
+│   │   └── test_live_sarvam.py  # End-to-end integration with live Sarvam AI servers
+│   │
+│   └── audio/                   # Test audio fixtures
+│       ├── doctor_english.wav   # Spoken English question
+│       ├── patient_hindi.wav    # Spoken Hindi patient complaint
+│       ├── long_audio.wav       # 35s audio for duration limit testing
+│       ├── empty_audio.wav      # 0-byte file for empty validation
+│       └── invalid_file.txt     # Non-audio file for format validation
 │
+├── run_tests.py                 # Central automated test runner
 ├── .env                         # Local environment variables (git-ignored)
 ├── .env.example                 # Template for required environment variables
 ├── .gitignore                   # Git ignore patterns
@@ -192,32 +205,6 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 }
 ```
 
-#### Request Example (Hindi to English):
-```json
-{
-  "text": "मेरे पेट में दर्द हो रहा है।",
-  "source_language": "hi-IN",
-  "target_language": "en-IN"
-}
-```
-
-#### Response Example (200 OK):
-```json
-{
-  "success": true,
-  "original_text": "मेरे पेट में दर्द हो रहा है।",
-  "translated_text": "My stomach hurts.",
-  "source_language": "hi-IN",
-  "target_language": "en-IN",
-  "request_id": "20261128_9fad6cbd-64df-47de-921b-57171b44147f"
-}
-```
-
-#### Error Responses:
-- `400 Bad Request`: Validation failure (empty text, text > 2,000 characters, unsupported language, or identical source and target languages).
-- `500 Internal Server Error`: Missing/unconfigured Sarvam API key or unexpected server error.
-- `502 Bad Gateway`: Sarvam AI service failure or network connectivity error.
-
 ---
 
 ### 2. Speech-to-Text Endpoint (Milestone 2)
@@ -239,60 +226,55 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
 ---
 
-### 3. Supported Languages Endpoint (Milestone 1)
-- **Method:** `GET`
-- **Path:** `/api/languages`
-- **Response (200 OK):**
-  ```json
-  {
-    "supported_languages": [
-      {"code": "en", "name": "English"},
-      {"code": "hi", "name": "Hindi"}
-    ]
-  }
-  ```
-
----
-
-### 4. Root & Health Check Endpoints (Milestone 1)
+### 3. Supported Languages & Health Check Endpoints (Milestone 1)
+- **GET `/api/languages`**: Returns supported languages `{"supported_languages": [{"code": "en", "name": "English"}, {"code": "hi", "name": "Hindi"}]}`.
 - **GET `/`**: Returns service status `{"message": "Welcome to MediTranslate API", "status": "running"}`.
 - **GET `/health`**: Returns liveness status `{"status": "healthy"}`.
 
 ---
 
-## How to Test Using Swagger UI
+## Test Suite Architecture & Execution
 
-1. Start the server:
-   ```bash
-   uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-   ```
-2. Open your browser and navigate to:
-   **[http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)**
-3. Locate the **Translation** tag and click on `POST /api/translate/text`.
-4. Click **Try it out**.
-5. Paste the test payload in the **Request body** editor:
-   ```json
-   {
-     "text": "Where are you experiencing pain?",
-     "source_language": "en-IN",
-     "target_language": "hi-IN"
-   }
-   ```
-6. Click **Execute**.
-7. Scroll down to review the `200 OK` response with `translated_text: "आपको दर्द कहाँ हो रहा है?"`.
+The test suite is structured into two clearly separated tiers to prevent accidental API credit consumption:
 
----
-
-## Running Automated Tests
-
-Run the complete test suite:
-
-### 1. Translation Tests (Milestone 3)
-```bash
-python tests/test_translation.py
+```
+tests/
+├── unit/   <-- 100% Mocked, zero API calls, offline-capable, runs in ~0.2s
+└── live/   <-- Real Sarvam AI calls, explicit opt-in only via --live
 ```
 
-### 2. Speech-to-Text Tests (Milestone 2)
+### 1. Running Unit Tests (Default — Safe & Fast)
+
+Unit tests use mocks for all external Sarvam AI calls. They run completely offline, execute in milliseconds, and **never consume your Sarvam AI credits or rate limits**.
+
 ```bash
-python tests/test_speech.py
+python run_tests.py
+```
+
+Covered in Unit Tests:
+- General endpoints (`/`, `/health`, `/api/languages`, `/openapi.json`) and database fallback.
+- Speech-to-Text: Empty audio, audio $>30$s, unsupported languages, invalid file types, missing API key, Sarvam API errors (502), and network timeouts (502).
+- Text Translation: Empty text, text $>2,000$ characters, unsupported languages, identical source/target languages, missing API key, Sarvam API errors (502), and network timeouts (502).
+- Mocked successful transcriptions and translations.
+
+### 2. Running Live Integration Tests (Opt-in)
+
+Live integration tests connect to the actual Sarvam AI platform (`saaras:v4` and `sarvam-translate:v1`) using the `SARVAM_API_KEY` configured in `.env`.
+
+```bash
+python run_tests.py --live
+```
+
+What `--live` executes:
+1. Runs the entire unit test suite first to ensure system stability.
+2. If unit tests pass, executes live end-to-end calls:
+   - English Doctor audio $\rightarrow$ English transcription
+   - Hindi Patient audio $\rightarrow$ Hindi transcription
+   - English medical text $\rightarrow$ Hindi translation
+   - Hindi medical text $\rightarrow$ English translation
+3. If `SARVAM_API_KEY` is not configured, it informs you and safely skips without failing the build.
+
+You can also run live integration tests standalone:
+```bash
+python tests/live/test_live_sarvam.py
 ```
