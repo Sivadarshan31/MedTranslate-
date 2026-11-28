@@ -5,6 +5,13 @@ from app.services.speech import (
     SpeechServiceException,
     transcribe_audio,
 )
+from app.services.translation import (
+    TranslationAPIError,
+    TranslationAuthenticationError,
+    TranslationServiceException,
+    TranslationValidationError,
+    translate_text,
+)
 
 __all__ = [
     "transcribe_audio",
@@ -12,4 +19,9 @@ __all__ = [
     "AudioValidationError",
     "SarvamAuthenticationError",
     "SarvamAPIError",
+    "translate_text",
+    "TranslationServiceException",
+    "TranslationValidationError",
+    "TranslationAuthenticationError",
+    "TranslationAPIError",
 ]

@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     SARVAM_STT_MODEL: str = "saaras:v4"
     MAX_AUDIO_DURATION_SECONDS: float = 30.0
 
+    # Sarvam AI Translation settings
+    SARVAM_TRANSLATION_MODEL: str = "sarvam-translate:v1"
+    MAX_TRANSLATION_TEXT_LENGTH: int = 2000
+
     # Allowed CORS origins
     CORS_ORIGINS: Union[list[str], str] = [
         "http://localhost:3000",
