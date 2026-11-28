@@ -1,6 +1,10 @@
 import logging
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
 
+from app.database import get_db, save_record
+from app.models import TranslationRecord
+from app.routes.history import validate_session_exists
 from app.schemas import (
     ErrorResponse,
     LanguageItem,
@@ -56,16 +60,30 @@ async def get_supported_languages() -> LanguageListResponse:
 )
 async def translate_text_endpoint(
     payload: TextTranslationRequest,
+    db: Session | None = Depends(get_db),
 ) -> TextTranslationResponse:
     """
     Receives text with source and target language codes, validates the input,
     and returns translated text via Sarvam AI.
     """
+    validate_session_exists(db, payload.session_id)
+
     try:
         result = await translate_text(
             text=payload.text,
             source_language=payload.source_language.strip() if payload.source_language else "",
             target_language=payload.target_language.strip() if payload.target_language else "",
+        )
+        save_record(
+            db,
+            TranslationRecord(
+                session_id=payload.session_id,
+                source_language=result.source_language,
+                target_language=result.target_language,
+                original_text=result.original_text,
+                translated_text=result.translated_text,
+                request_id=result.request_id,
+            ),
         )
         return result
 

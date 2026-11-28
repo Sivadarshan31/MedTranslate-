@@ -1,6 +1,12 @@
 import logging
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from typing import Optional
 
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from sqlalchemy.orm import Session
+
+from app.database import get_db, save_record
+from app.models import SpeechTranscription
+from app.routes.history import validate_session_exists
 from app.schemas import ErrorResponse, SpeechToTextResponse
 from app.services.speech import (
     AudioValidationError,
@@ -32,10 +38,14 @@ router = APIRouter(prefix="/api", tags=["Speech"])
 async def speech_to_text(
     file: UploadFile = File(..., description="Audio recording file (WAV, MP3, M4A, OGG, FLAC, WEBM, AAC)"),
     language_code: str = Form(..., description="Language code: 'en-IN' for English or 'hi-IN' for Hindi"),
+    session_id: Optional[int] = Form(None, description="Optional consultation session ID"),
+    db: Session | None = Depends(get_db),
 ) -> SpeechToTextResponse:
     """
     Receives an audio recording and converts it to text using Sarvam AI.
     """
+    validate_session_exists(db, session_id)
+
     # 1. Validate file presence
     if not file or not file.filename:
         raise HTTPException(
@@ -60,6 +70,18 @@ async def speech_to_text(
             filename=file.filename,
             language_code=language_code.strip() if language_code else "",
             content_type=file.content_type,
+        )
+        save_record(
+            db,
+            SpeechTranscription(
+                session_id=session_id,
+                filename=file.filename,
+                content_type=file.content_type,
+                audio_size_bytes=len(content),
+                language_code=result.original_language,
+                transcribed_text=result.transcribed_text,
+                request_id=result.request_id,
+            ),
         )
         return result
 

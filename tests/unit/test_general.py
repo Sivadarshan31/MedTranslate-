@@ -1,12 +1,14 @@
 import os
 import sys
+from unittest.mock import patch
 
 # Ensure project root is in sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
 
 import httpx
 
-from app.database import engine, get_db
+import app.database as db_module
+from app.database import get_db
 from app.main import app
 
 
@@ -56,9 +58,10 @@ async def run_general_tests():
         print("  [PASS] GET /openapi.json -> 200 OK (Schema contains STT, Translation, and TTS paths)")
 
         # 5. Database graceful fallback when unconfigured
-        db_gen = get_db()
-        db_session = next(db_gen)
-        assert db_session is None, "Expected None session when DB is unconfigured"
+        with patch.object(db_module, "SessionLocal", None):
+            db_gen = get_db()
+            db_session = next(db_gen)
+            assert db_session is None, "Expected None session when DB is unconfigured"
         print("  [PASS] Database fallback verified without active DB connection")
 
 

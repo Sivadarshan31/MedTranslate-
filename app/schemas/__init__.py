@@ -1,5 +1,6 @@
+from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class RootResponse(BaseModel):
@@ -43,6 +44,11 @@ class TextTranslationRequest(BaseModel):
         description="Target language code ('en-IN' or 'hi-IN')",
         examples=["hi-IN"]
     )
+    session_id: Optional[int] = Field(
+        None,
+        description="Optional consultation session ID to associate this translation with",
+        examples=[1],
+    )
 
 
 class TextTranslationResponse(BaseModel):
@@ -65,6 +71,78 @@ class TextToSpeechRequest(BaseModel):
         description="Language code: 'hi-IN' (Hindi) or 'en-IN' (English)",
         examples=["hi-IN"]
     )
+    session_id: Optional[int] = Field(
+        None,
+        description="Optional consultation session ID to associate this TTS activity with",
+        examples=[1],
+    )
+
+
+class DatabaseHealthResponse(BaseModel):
+    status: str = Field(..., description="Database connectivity status", examples=["connected"])
+    database: str = Field(..., description="Database dialect", examples=["postgresql"])
+
+
+class ConsultationSessionCreate(BaseModel):
+    title: Optional[str] = Field(None, max_length=255, description="Optional consultation title")
+    doctor_language: str = Field("en-IN", max_length=16, description="Doctor language code")
+    patient_language: str = Field("hi-IN", max_length=16, description="Patient language code")
+
+
+class SpeechTranscriptionItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    session_id: Optional[int] = None
+    filename: str
+    content_type: Optional[str] = None
+    audio_size_bytes: int
+    language_code: str
+    transcribed_text: str
+    request_id: Optional[str] = None
+    created_at: datetime
+
+
+class TranslationHistoryItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    session_id: Optional[int] = None
+    source_language: str
+    target_language: str
+    original_text: str
+    translated_text: str
+    request_id: Optional[str] = None
+    created_at: datetime
+
+
+class TTSHistoryItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    session_id: Optional[int] = None
+    language_code: str
+    speaker: Optional[str] = None
+    input_text: str
+    audio_size_bytes: int
+    request_id: Optional[str] = None
+    created_at: datetime
+
+
+class ConsultationSessionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    title: Optional[str] = None
+    doctor_language: str
+    patient_language: str
+    created_at: datetime
+
+
+class ConsultationSessionDetailResponse(ConsultationSessionResponse):
+    transcriptions: list[SpeechTranscriptionItem] = Field(default_factory=list)
+    translations: list[TranslationHistoryItem] = Field(default_factory=list)
+    tts_records: list[TTSHistoryItem] = Field(default_factory=list)
 
 
 class ErrorResponse(BaseModel):
@@ -74,11 +152,18 @@ class ErrorResponse(BaseModel):
 __all__ = [
     "RootResponse",
     "HealthResponse",
+    "DatabaseHealthResponse",
     "LanguageItem",
     "LanguageListResponse",
     "SpeechToTextResponse",
     "TextTranslationRequest",
     "TextTranslationResponse",
     "TextToSpeechRequest",
+    "ConsultationSessionCreate",
+    "ConsultationSessionResponse",
+    "ConsultationSessionDetailResponse",
+    "SpeechTranscriptionItem",
+    "TranslationHistoryItem",
+    "TTSHistoryItem",
     "ErrorResponse",
 ]
