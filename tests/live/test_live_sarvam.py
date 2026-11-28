@@ -156,9 +156,55 @@ async def run_live_sarvam_tests():
             print(f"  [FAIL] Status: {res.status_code}, Response: {data}")
             all_passed = False
 
+        # ---------------------------------------------------------------------
+        # 5. Live Hindi Text -> Hindi Audio (TTS)
+        # ---------------------------------------------------------------------
+        print("\n[LIVE TEST 5] Hindi Text -> Audio Synthesis (hi-IN, kavya_hi_conversational)")
+        res = await client.post(
+            "/api/text-to-speech",
+            json={
+                "text": "आपको दर्द कहाँ हो रहा है?",
+                "language_code": "hi-IN",
+            },
+        )
+        passed_hi_tts = (
+            res.status_code == 200
+            and res.headers.get("content-type") == "audio/mpeg"
+            and len(res.content) > 1000
+        )
+        if passed_hi_tts:
+            print(f"  [PASS] Synthesized MP3 audio bytes: {len(res.content)}")
+            print(f"         X-Request-ID: {res.headers.get('x-request-id')}")
+        else:
+            print(f"  [FAIL] Status: {res.status_code}, Headers: {res.headers}")
+            all_passed = False
+
+        # ---------------------------------------------------------------------
+        # 6. Live English Text -> English Audio (TTS)
+        # ---------------------------------------------------------------------
+        print("\n[LIVE TEST 6] English Text -> Audio Synthesis (en-IN, simran_en_customer)")
+        res = await client.post(
+            "/api/text-to-speech",
+            json={
+                "text": "Where are you experiencing pain?",
+                "language_code": "en-IN",
+            },
+        )
+        passed_en_tts = (
+            res.status_code == 200
+            and res.headers.get("content-type") == "audio/mpeg"
+            and len(res.content) > 1000
+        )
+        if passed_en_tts:
+            print(f"  [PASS] Synthesized MP3 audio bytes: {len(res.content)}")
+            print(f"         X-Request-ID: {res.headers.get('x-request-id')}")
+        else:
+            print(f"  [FAIL] Status: {res.status_code}, Headers: {res.headers}")
+            all_passed = False
+
         print("\n" + "=" * 70)
         if all_passed:
-            print("ALL 4 LIVE INTEGRATION TESTS COMPLETED SUCCESSFULLY!")
+            print("ALL 6 LIVE INTEGRATION TESTS COMPLETED SUCCESSFULLY!")
         else:
             print("SOME LIVE INTEGRATION TESTS FAILED.")
         print("=" * 70)

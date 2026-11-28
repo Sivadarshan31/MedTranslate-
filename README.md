@@ -2,19 +2,18 @@
 
 MediTranslate is a web application designed to bridge language barriers between healthcare providers and patients. In medical consultations where doctors and patients speak different languages, clear and accurate communication is critical to diagnosis, treatment, and patient safety.
 
-MediTranslate facilitates real-time multilingual communication, initially supporting:
+MediTranslate facilitates real-time multilingual communication, supporting:
 - **English** (`en-IN`)
 - **Hindi** (`hi-IN`)
 
 ---
 
-## Current Status: Milestone 3 Complete (with Restructured Test Architecture)
+## Current Status: Milestone 4 Complete
 
 - **Milestone 1:** Backend Architecture, Project Setup, and Core FastAPI Endpoints.
 - **Milestone 2:** Speech-to-Text (STT) Integration with Sarvam AI (`saaras:v4` in `transcribe` mode).
 - **Milestone 3:** Text Translation Integration with Sarvam AI (`sarvam-translate:v1`).
-- **Test Suite Restructuring:** Separated fast, mocked unit tests (zero API calls) from live Sarvam integration tests.
-- *(Future Milestones: Text-to-Speech).*
+- **Milestone 4:** Text-to-Speech (TTS) Integration with Sarvam AI (`bulbul:v4-flash`).
 
 ---
 
@@ -25,6 +24,7 @@ MediTranslate facilitates real-time multilingual communication, initially suppor
 - **ASGI Server:** Uvicorn
 - **AI Speech-to-Text:** Sarvam AI Python SDK (`sarvamai`, model `saaras:v4`)
 - **AI Text Translation:** Sarvam AI Python SDK (`sarvamai`, model `sarvam-translate:v1`)
+- **AI Text-to-Speech:** Sarvam AI Python SDK (`sarvamai`, model `bulbul:v4-flash`)
 - **Audio Validation:** Mutagen & Python Standard Library `wave`
 - **Database ORM:** SQLAlchemy 2.0+ (prepared for subsequent milestones)
 - **Database Driver:** Psycopg 3 (`psycopg[binary]`)
@@ -45,12 +45,14 @@ MedTranslate/
 │   ├── routes/                  # API route definitions
 │   │   ├── __init__.py
 │   │   ├── speech.py            # Speech-to-text endpoint (POST /api/speech-to-text)
-│   │   └── translation.py       # Translation endpoints (POST /api/translate/text, GET /api/languages)
+│   │   ├── translation.py       # Translation endpoints (POST /api/translate/text, GET /api/languages)
+│   │   └── tts.py               # Text-to-speech endpoint (POST /api/text-to-speech)
 │   │
 │   ├── services/                # Service layer & business logic
 │   │   ├── __init__.py
 │   │   ├── speech.py            # Sarvam AI STT client, audio validation, error handling
-│   │   └── translation.py       # Sarvam AI Translation client, validation, error handling
+│   │   ├── translation.py       # Sarvam AI Translation client, validation, error handling
+│   │   └── tts.py               # Sarvam AI TTS client, base64 decoding, speaker selection
 │   │
 │   ├── core/                    # Core configurations & settings
 │   │   ├── __init__.py
@@ -65,23 +67,20 @@ MedTranslate/
 │   └── database/                # Database engine and session configuration
 │       └── __init__.py
 │
-├── tests/                       # Separated Two-Tier Test Suite
+├── tests/                       # Tiered test suite
 │   ├── unit/                    # Tier 1: Fast, offline, 100% mocked unit tests
-│   │   ├── test_general.py      # General endpoints (/, /health, /api/languages, /openapi.json)
-│   │   ├── test_speech.py       # STT validation & error handling (mocked Sarvam)
-│   │   └── test_translation.py # Translation validation & error handling (mocked Sarvam)
+│   │   ├── test_general.py      # Milestone 1 regression tests
+│   │   ├── test_speech.py       # Milestone 2 STT unit & validation tests
+│   │   ├── test_translation.py # Milestone 3 Translation unit & validation tests
+│   │   └── test_tts.py          # Milestone 4 TTS unit & validation tests
 │   │
-│   ├── live/                    # Tier 2: Real live integration tests
-│   │   └── test_live_sarvam.py  # End-to-end integration with live Sarvam AI servers
+│   ├── live/                    # Tier 2: On-demand live integration tests
+│   │   └── test_live_sarvam.py  # Live Sarvam AI API execution (STT, Translate, TTS)
 │   │
-│   └── audio/                   # Test audio fixtures
-│       ├── doctor_english.wav   # Spoken English question
-│       ├── patient_hindi.wav    # Spoken Hindi patient complaint
-│       ├── long_audio.wav       # 35s audio for duration limit testing
-│       ├── empty_audio.wav      # 0-byte file for empty validation
-│       └── invalid_file.txt     # Non-audio file for format validation
+│   ├── test_tts.py              # Standalone Milestone 4 TTS test suite
+│   └── audio/                   # Generated test audio files (English, Hindi, edge cases)
 │
-├── run_tests.py                 # Central automated test runner
+├── run_tests.py                 # Unified test runner (`python run_tests.py [--live]`)
 ├── .env                         # Local environment variables (git-ignored)
 ├── .env.example                 # Template for required environment variables
 ├── .gitignore                   # Git ignore patterns
@@ -142,7 +141,7 @@ APP_NAME=MediTranslate
 APP_VERSION=1.0.0
 DEBUG=True
 
-# Database Configuration (PostgreSQL - Optional for Milestones 1-3)
+# Database Configuration (PostgreSQL - Optional for Milestones 1-4)
 DATABASE_URL=
 
 # Sarvam AI API Configuration
@@ -171,110 +170,162 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
 ## Available API Endpoints
 
-### 1. Text Translation Endpoint (Milestone 3)
+### 1. Text-to-Speech Endpoint (Milestone 4)
 - **Method:** `POST`
-- **Path:** `/api/translate/text`
+- **Path:** `/api/text-to-speech`
 - **Content-Type:** `application/json`
-- **Supported Language Pairs:**
-  - `en-IN` $\rightarrow$ `hi-IN` (English to Hindi)
-  - `hi-IN` $\rightarrow$ `en-IN` (Hindi to English)
+- **Supported Languages & Automatic Speaker Mapping:**
+  - `hi-IN` (Hindi) $\rightarrow$ Speaker: `kavya_hi_conversational`
+  - `en-IN` (English) $\rightarrow$ Speaker: `simran_en_customer`
+- **Model:** `bulbul:v4-flash`
+- **Output:** Binary MP3 audio (`audio/mpeg`) with `X-Request-ID` response header.
 - **Validation Rules:**
   - Non-empty, non-whitespace text.
-  - Maximum length: 2,000 characters.
-  - `source_language` and `target_language` must be `en-IN` or `hi-IN`.
-  - `source_language` and `target_language` cannot be identical.
+  - Maximum length: 2,500 characters.
+  - Supported language codes: `en-IN` and `hi-IN`.
 
-#### Request Example (English to Hindi):
+#### Request Example (Hindi):
 ```json
 {
-  "text": "Where are you experiencing pain?",
-  "source_language": "en-IN",
-  "target_language": "hi-IN"
+  "text": "आपको दर्द कहाँ हो रहा है?",
+  "language_code": "hi-IN"
 }
 ```
 
-#### Response Example (200 OK):
+#### Request Example (English):
 ```json
 {
-  "success": true,
-  "original_text": "Where are you experiencing pain?",
-  "translated_text": "आपको दर्द कहाँ हो रहा है?",
-  "source_language": "en-IN",
-  "target_language": "hi-IN",
-  "request_id": "20261128_d60e2cd4-f5c6-4695-bf6e-f0a9ab5994c5"
+  "text": "Where are you experiencing pain?",
+  "language_code": "en-IN"
 }
+```
+
+#### Successful Response (`200 OK`):
+- **Content-Type:** `audio/mpeg`
+- **Headers:** `X-Request-ID: 20261128_d6ac1a96-a96c-4b11-9631-3ce4ca8cc5c2`
+- **Body:** Binary MP3 audio stream.
+
+#### Error Responses:
+- `400 Bad Request`: Validation failure (empty text, text > 2,500 chars, or unsupported language code).
+- `500 Internal Server Error`: Missing/unconfigured Sarvam API key or unexpected server error.
+- `502 Bad Gateway`: Sarvam AI service failure, empty audio payload, or network timeout.
+
+#### Frontend Audio Integration Example (JavaScript / React):
+```javascript
+async function playSynthesizedSpeech(text, languageCode) {
+  const response = await fetch("http://127.0.0.1:8000/api/text-to-speech", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, language_code: languageCode }),
+  });
+
+  if (!response.ok) {
+    const errorData = await response.json();
+    throw new Error(errorData.detail || "TTS synthesis failed");
+  }
+
+  // Convert binary response to an audio blob and play immediately
+  const blob = await response.blob();
+  const audioUrl = URL.createObjectURL(blob);
+  const audio = new Audio(audioUrl);
+  await audio.play();
+}
+
+// Example usage:
+// playSynthesizedSpeech("Where are you experiencing pain?", "en-IN");
+// playSynthesizedSpeech("आपको दर्द कहाँ हो रहा है?", "hi-IN");
 ```
 
 ---
 
-### 2. Speech-to-Text Endpoint (Milestone 2)
+### 2. Text Translation Endpoint (Milestone 3)
 - **Method:** `POST`
-- **Path:** `/api/speech-to-text`
-- **Content-Type:** `multipart/form-data`
-- **Form Parameters:**
-  - `file`: (Binary audio file) Supported formats: `.wav`, `.mp3`, `.m4a`, `.ogg`, `.opus`, `.flac`, `.aac`, `.webm`, `.amr`, `.aiff`. Maximum duration: **30 seconds**.
-  - `language_code`: (String) `en-IN` or `hi-IN`.
-- **Successful Response (200 OK):**
+- **Path:** `/api/translate/text`
+- **Content-Type:** `application/json`
+- **Supported Language Pairs:** `en-IN` $\leftrightarrow$ `hi-IN`
+- **Request Example:**
+  ```json
+  {
+    "text": "Where are you experiencing pain?",
+    "source_language": "en-IN",
+    "target_language": "hi-IN"
+  }
+  ```
+- **Response (`200 OK`):**
   ```json
   {
     "success": true,
-    "original_language": "hi-IN",
-    "transcribed_text": "मेरे पेट में दर्द हो रहा है।",
-    "request_id": "20261128_5ab3e63f-82d0-4a4a-a174-58ef6be69183"
+    "original_text": "Where are you experiencing pain?",
+    "translated_text": "आपको दर्द कहाँ हो रहा है?",
+    "source_language": "en-IN",
+    "target_language": "hi-IN",
+    "request_id": "20261128_4ff7c4e3-9c07-4126-9847-5930f8085feb"
   }
   ```
 
 ---
 
-### 3. Supported Languages & Health Check Endpoints (Milestone 1)
-- **GET `/api/languages`**: Returns supported languages `{"supported_languages": [{"code": "en", "name": "English"}, {"code": "hi", "name": "Hindi"}]}`.
-- **GET `/`**: Returns service status `{"message": "Welcome to MediTranslate API", "status": "running"}`.
-- **GET `/health`**: Returns liveness status `{"status": "healthy"}`.
+### 3. Speech-to-Text Endpoint (Milestone 2)
+- **Method:** `POST`
+- **Path:** `/api/speech-to-text`
+- **Content-Type:** `multipart/form-data`
+- **Form Parameters:**
+  - `file`: (Binary audio file $\le$ 30 seconds)
+  - `language_code`: `en-IN` or `hi-IN`
+- **Response (`200 OK`):**
+  ```json
+  {
+    "success": true,
+    "original_language": "hi-IN",
+    "transcribed_text": "मेरे पेट में दर्द हो रहा है।",
+    "request_id": "20261128_b986ea74-cc0d-4b51-b73e-c9d2d06c420e"
+  }
+  ```
 
 ---
 
-## Test Suite Architecture & Execution
+### 4. General Endpoints (Milestone 1)
+- **GET `/api/languages`**: Returns supported languages metadata.
+- **GET `/`**: Service status (`running`).
+- **GET `/health`**: Liveness probe (`healthy`).
 
-The test suite is structured into two clearly separated tiers to prevent accidental API credit consumption:
+---
 
-```
-tests/
-├── unit/   <-- 100% Mocked, zero API calls, offline-capable, runs in ~0.2s
-└── live/   <-- Real Sarvam AI calls, explicit opt-in only via --live
-```
+## How to Test Using Swagger UI
 
-### 1. Running Unit Tests (Default — Safe & Fast)
+1. Start the server:
+   ```bash
+   uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+   ```
+2. Navigate to **[http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)**.
+3. Open **`POST /api/text-to-speech`** under the **Text-to-Speech** section.
+4. Click **Try it out**.
+5. Input the request body:
+   ```json
+   {
+     "text": "Where are you experiencing pain?",
+     "language_code": "en-IN"
+   }
+   ```
+6. Click **Execute**.
+7. Swagger UI renders an inline audio player directly in your browser allowing you to listen to the generated speech!
 
-Unit tests use mocks for all external Sarvam AI calls. They run completely offline, execute in milliseconds, and **never consume your Sarvam AI credits or rate limits**.
+---
 
+## Running Automated Tests
+
+MediTranslate employs a tiered test architecture:
+
+### Tier 1: Fast Mocked Unit Tests (Zero API Calls, Free, Runs in <0.5s)
 ```bash
 python run_tests.py
 ```
-
-Covered in Unit Tests:
-- General endpoints (`/`, `/health`, `/api/languages`, `/openapi.json`) and database fallback.
-- Speech-to-Text: Empty audio, audio $>30$s, unsupported languages, invalid file types, missing API key, Sarvam API errors (502), and network timeouts (502).
-- Text Translation: Empty text, text $>2,000$ characters, unsupported languages, identical source/target languages, missing API key, Sarvam API errors (502), and network timeouts (502).
-- Mocked successful transcriptions and translations.
-
-### 2. Running Live Integration Tests (Opt-in)
-
-Live integration tests connect to the actual Sarvam AI platform (`saaras:v4` and `sarvam-translate:v1`) using the `SARVAM_API_KEY` configured in `.env`.
-
+Or run the dedicated Milestone 4 test suite:
 ```bash
-python run_tests.py --live
+python tests/test_tts.py
 ```
 
-What `--live` executes:
-1. Runs the entire unit test suite first to ensure system stability.
-2. If unit tests pass, executes live end-to-end calls:
-   - English Doctor audio $\rightarrow$ English transcription
-   - Hindi Patient audio $\rightarrow$ Hindi transcription
-   - English medical text $\rightarrow$ Hindi translation
-   - Hindi medical text $\rightarrow$ English translation
-3. If `SARVAM_API_KEY` is not configured, it informs you and safely skips without failing the build.
-
-You can also run live integration tests standalone:
+### Tier 2: Live Integration Tests (Requires Active `SARVAM_API_KEY`)
 ```bash
-python tests/live/test_live_sarvam.py
+python run_tests.py --live
 ```

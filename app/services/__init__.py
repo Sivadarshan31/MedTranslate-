@@ -12,6 +12,13 @@ from app.services.translation import (
     TranslationValidationError,
     translate_text,
 )
+from app.services.tts import (
+    TTSAPIError,
+    TTSAuthenticationError,
+    TTSServiceException,
+    TTSValidationError,
+    synthesize_speech,
+)
 
 __all__ = [
     "transcribe_audio",
@@ -24,4 +31,9 @@ __all__ = [
     "TranslationValidationError",
     "TranslationAuthenticationError",
     "TranslationAPIError",
+    "synthesize_speech",
+    "TTSServiceException",
+    "TTSValidationError",
+    "TTSAuthenticationError",
+    "TTSAPIError",
 ]

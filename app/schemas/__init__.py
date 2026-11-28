@@ -54,6 +54,19 @@ class TextTranslationResponse(BaseModel):
     request_id: Optional[str] = Field(None, description="Sarvam AI request ID", examples=["20261128_7e9de8af..."])
 
 
+class TextToSpeechRequest(BaseModel):
+    text: str = Field(
+        ...,
+        description="Text to convert into speech (1 - 2,500 characters)",
+        examples=["आपको दर्द कहाँ हो रहा है?"]
+    )
+    language_code: str = Field(
+        ...,
+        description="Language code: 'hi-IN' (Hindi) or 'en-IN' (English)",
+        examples=["hi-IN"]
+    )
+
+
 class ErrorResponse(BaseModel):
     detail: str = Field(..., description="Detailed error explanation", examples=["Audio duration exceeds the 30-second limit."])
 
@@ -66,5 +79,6 @@ __all__ = [
     "SpeechToTextResponse",
     "TextTranslationRequest",
     "TextTranslationResponse",
+    "TextToSpeechRequest",
     "ErrorResponse",
 ]

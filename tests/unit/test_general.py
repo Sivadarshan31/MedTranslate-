@@ -52,7 +52,8 @@ async def run_general_tests():
         assert spec.get("info", {}).get("title") == "MediTranslate"
         assert "/api/speech-to-text" in spec.get("paths", {})
         assert "/api/translate/text" in spec.get("paths", {})
-        print("  [PASS] GET /openapi.json -> 200 OK (Schema contains STT and Translation paths)")
+        assert "/api/text-to-speech" in spec.get("paths", {})
+        print("  [PASS] GET /openapi.json -> 200 OK (Schema contains STT, Translation, and TTS paths)")
 
         # 5. Database graceful fallback when unconfigured
         db_gen = get_db()

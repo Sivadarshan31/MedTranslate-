@@ -23,6 +23,12 @@ class Settings(BaseSettings):
     SARVAM_TRANSLATION_MODEL: str = "sarvam-translate:v1"
     MAX_TRANSLATION_TEXT_LENGTH: int = 2000
 
+    # Sarvam AI Text-to-Speech settings
+    SARVAM_TTS_MODEL: str = "bulbul:v4-flash"
+    SARVAM_TTS_SPEAKER_HI: str = "kavya_hi_conversational"
+    SARVAM_TTS_SPEAKER_EN: str = "simran_en_customer"
+    MAX_TTS_TEXT_LENGTH: int = 2500
+
     # Allowed CORS origins
     CORS_ORIGINS: Union[list[str], str] = [
         "http://localhost:3000",

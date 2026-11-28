@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.routes.speech import router as speech_router
 from app.routes.translation import router as translation_router
+from app.routes.tts import router as tts_router
 from app.schemas import HealthResponse, RootResponse
 
 # Initialize FastAPI application
@@ -29,6 +30,7 @@ app.add_middleware(
 # Include Routers
 app.include_router(translation_router)
 app.include_router(speech_router)
+app.include_router(tts_router)
 
 
 @app.get(
