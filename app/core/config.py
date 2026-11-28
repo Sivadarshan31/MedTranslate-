@@ -1,0 +1,43 @@
+from typing import Union
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """
+    Application configuration managed with Pydantic Settings.
+    Reads values from environment variables or .env file.
+    """
+    APP_NAME: str = "MediTranslate"
+    APP_VERSION: str = "1.0.0"
+    DEBUG: bool = False
+
+    # Database configuration (PostgreSQL)
+    DATABASE_URL: str = ""
+
+    # Sarvam AI API credentials placeholder
+    SARVAM_API_KEY: str = ""
+
+    # Allowed CORS origins
+    CORS_ORIGINS: Union[list[str], str] = [
+        "http://localhost:3000",
+        "http://localhost:5173",
+        "http://127.0.0.1:3000",
+        "http://127.0.0.1:5173",
+    ]
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False
+    )
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        """Returns CORS origins as a list of strings."""
+        if isinstance(self.CORS_ORIGINS, str):
+            return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+        return self.CORS_ORIGINS
+
+
+settings = Settings()
