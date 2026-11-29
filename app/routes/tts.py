@@ -1,11 +1,16 @@
 import logging
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from sqlalchemy.orm import Session
 
+from app.database import get_db, save_record
+from app.models import TextToSpeechRecord
+from app.routes.history import validate_session_exists
 from app.schemas import ErrorResponse, TextToSpeechRequest
 from app.services.tts import (
     TTSAPIError,
     TTSAuthenticationError,
     TTSValidationError,
+    get_speaker_for_language,
     synthesize_speech,
 )
 
@@ -43,14 +48,29 @@ router = APIRouter(prefix="/api", tags=["Text-to-Speech"])
 )
 async def text_to_speech_endpoint(
     payload: TextToSpeechRequest,
+    db: Session | None = Depends(get_db),
 ) -> Response:
     """
     Receives text and language code, validates inputs, and streams back binary MP3 audio.
     """
+    validate_session_exists(db, payload.session_id)
+
     try:
+        lang = payload.language_code.strip() if payload.language_code else ""
         audio_bytes, request_id = await synthesize_speech(
             text=payload.text,
-            language_code=payload.language_code.strip() if payload.language_code else "",
+            language_code=lang,
+        )
+        save_record(
+            db,
+            TextToSpeechRecord(
+                session_id=payload.session_id,
+                language_code=lang,
+                speaker=get_speaker_for_language(lang),
+                input_text=payload.text,
+                audio_size_bytes=len(audio_bytes),
+                request_id=request_id,
+            ),
         )
 
         headers = {

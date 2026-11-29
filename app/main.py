@@ -1,11 +1,23 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
+from app.database import check_db_connection, init_db
+from app.routes.history import router as history_router
 from app.routes.speech import router as speech_router
 from app.routes.translation import router as translation_router
 from app.routes.tts import router as tts_router
-from app.schemas import HealthResponse, RootResponse
+from app.schemas import DatabaseHealthResponse, HealthResponse, RootResponse
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Initialize PostgreSQL tables on application startup."""
+    init_db()
+    yield
+
 
 # Initialize FastAPI application
 app = FastAPI(
@@ -16,6 +28,7 @@ app = FastAPI(
     ),
     version=settings.APP_VERSION,
     debug=settings.DEBUG,
+    lifespan=lifespan,
 )
 
 # Configure CORS Middleware for frontend communication
@@ -32,6 +45,7 @@ app.add_middleware(
 app.include_router(translation_router)
 app.include_router(speech_router)
 app.include_router(tts_router)
+app.include_router(history_router)
 
 
 @app.get(
@@ -58,4 +72,19 @@ async def read_root() -> RootResponse:
 async def health_check() -> HealthResponse:
     return HealthResponse(
         status="healthy",
+    )
+
+
+@app.get(
+    "/health/db",
+    response_model=DatabaseHealthResponse,
+    tags=["General"],
+    summary="Database health check endpoint",
+    description="Verifies live connectivity to the hosted PostgreSQL database.",
+)
+async def database_health_check() -> DatabaseHealthResponse:
+    connected = check_db_connection()
+    return DatabaseHealthResponse(
+        status="connected" if connected else "disconnected",
+        database="postgresql",
     )
