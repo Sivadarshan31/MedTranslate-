@@ -16,6 +16,7 @@ router = APIRouter(prefix="/api", tags=["Text-to-Speech"])
 
 @router.post(
     "/text-to-speech",
+    response_class=Response,
     status_code=status.HTTP_200_OK,
     summary="Convert text to spoken audio",
     description=(
@@ -25,7 +26,14 @@ router = APIRouter(prefix="/api", tags=["Text-to-Speech"])
     ),
     responses={
         200: {
-            "content": {"audio/mpeg": {}},
+            "content": {
+                "audio/mpeg": {
+                    "schema": {
+                        "type": "string",
+                        "format": "binary",
+                    }
+                }
+            },
             "description": "Binary MP3 audio stream of the synthesized speech.",
         },
         400: {"model": ErrorResponse, "description": "Validation error (empty text, >2,500 chars, unsupported language)"},
