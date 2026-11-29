@@ -1,6 +1,7 @@
 import base64
 import binascii
 import logging
+import re
 from typing import Optional, Set, Tuple
 
 import httpx
@@ -19,6 +20,12 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 
 SUPPORTED_TTS_LANGUAGES: Set[str] = {"en-IN", "hi-IN"}
+
+# Regex patterns for language script validation:
+# Hindi requires at least one Devanagari character (U+0900 to U+097F or Devanagari Extended U+A8E0 to U+A8FF).
+# English requires at least one Latin alphabetic character (a-z, A-Z).
+DEVANAGARI_PATTERN = re.compile(r"[\u0900-\u097F\uA8E0-\uA8FF]")
+ENGLISH_PATTERN = re.compile(r"[a-zA-Z]")
 
 
 class TTSServiceException(Exception):
@@ -78,6 +85,18 @@ def validate_tts_input(text: str, language_code: str) -> None:
         raise TTSValidationError(
             f"Unsupported language code '{language_code}'. Supported languages are: {allowed}."
         )
+
+    # 4. Reject text that does not contain characters from the allowed language
+    if language_code == "hi-IN":
+        if not DEVANAGARI_PATTERN.search(text):
+            raise TTSValidationError(
+                "Text must contain at least one character from the allowed languages."
+            )
+    elif language_code == "en-IN":
+        if not ENGLISH_PATTERN.search(text):
+            raise TTSValidationError(
+                "Text must contain at least one character from the allowed languages."
+            )
 
 
 def get_sarvam_client() -> AsyncSarvamAI:

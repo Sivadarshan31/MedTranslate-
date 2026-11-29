@@ -32,7 +32,7 @@ async def run_tts_unit_tests(client: httpx.AsyncClient):
     print("\n--- Part A: Mocked Unit Tests (Validations & Error Handling) ---")
     print("These tests make zero external network calls and consume zero Sarvam API quota.")
 
-    # 1. Successful Hindi speech generation (Mocked)
+    # 1. Successful Hindi speech generation (Mocked - includes user string "आप कैसे हैं?")
     dummy_audio_hi = b"\xff\xf3\xc0\xc4" + b"dummy_mp3_payload_hi"
     mock_client_hi = MagicMock()
     mock_client_hi.text_to_speech.convert = AsyncMock(
@@ -44,7 +44,7 @@ async def run_tts_unit_tests(client: httpx.AsyncClient):
     with patch("app.services.tts.get_sarvam_client", return_value=mock_client_hi):
         res = await client.post(
             "/api/text-to-speech",
-            json={"text": "आपको दर्द कहाँ हो रहा है?", "language_code": "hi-IN"},
+            json={"text": "आप कैसे हैं?", "language_code": "hi-IN"},
         )
         passed = (
             res.status_code == 200
@@ -52,7 +52,7 @@ async def run_tts_unit_tests(client: httpx.AsyncClient):
             and res.headers.get("x-request-id") == "mock_tts_hi_123"
             and res.content == dummy_audio_hi
         )
-        log_test("Successful Hindi speech generation (mocked)", passed, f"(Status: {res.status_code}, Bytes: {len(res.content)})")
+        log_test("Successful Hindi speech generation (mocked 'आप कैसे हैं?')", passed, f"(Status: {res.status_code}, Bytes: {len(res.content)})")
 
     # 2. Successful English speech generation (Mocked)
     dummy_audio_en = b"\xff\xf3\xc0\xc4" + b"dummy_mp3_payload_en"
@@ -154,6 +154,40 @@ async def run_tts_unit_tests(client: httpx.AsyncClient):
         passed = res.status_code == 502 and "failed to decode" in res.json().get("detail", "").lower()
         log_test("Corrupted base64 audio response handling -> 502", passed, f"(Status: {res.status_code})")
 
+    # 10. Invalid character input validation (no language characters)
+    # 10a. Hindi request with corrupted/punctuation-only text ("???? ??? ??")
+    res_hi_corrupted = await client.post(
+        "/api/text-to-speech",
+        json={"text": "???? ??? ??", "language_code": "hi-IN"},
+    )
+    passed_hi_corrupted = (
+        res_hi_corrupted.status_code == 400
+        and "at least one character from the allowed languages" in res_hi_corrupted.json().get("detail", "").lower()
+    )
+    log_test("Invalid Hindi text without Devanagari characters ('???? ??? ??')", passed_hi_corrupted, f"(Status: {res_hi_corrupted.status_code})")
+
+    # 10b. Hindi request with English-only text
+    res_hi_en = await client.post(
+        "/api/text-to-speech",
+        json={"text": "Only English words here", "language_code": "hi-IN"},
+    )
+    passed_hi_en = (
+        res_hi_en.status_code == 400
+        and "at least one character from the allowed languages" in res_hi_en.json().get("detail", "").lower()
+    )
+    log_test("Invalid Hindi text with English-only characters", passed_hi_en, f"(Status: {res_hi_en.status_code})")
+
+    # 10c. English request with Hindi-only text
+    res_en_hi = await client.post(
+        "/api/text-to-speech",
+        json={"text": "आप कैसे हैं?", "language_code": "en-IN"},
+    )
+    passed_en_hi = (
+        res_en_hi.status_code == 400
+        and "at least one character from the allowed languages" in res_en_hi.json().get("detail", "").lower()
+    )
+    log_test("Invalid English text with Hindi-only characters", passed_en_hi, f"(Status: {res_en_hi.status_code})")
+
 
 async def run_tts_live_tests(client: httpx.AsyncClient):
     print("\n--- Part B: Live Sarvam AI API Tests (Requires Valid SARVAM_API_KEY) ---")
@@ -161,11 +195,11 @@ async def run_tts_live_tests(client: httpx.AsyncClient):
         print("  [SKIP] Live tests skipped: SARVAM_API_KEY not found in environment.")
         return
 
-    # 1. Live Hindi TTS (kavya_hi_conversational)
-    print("  Calling Sarvam live API: Hindi Text-to-Speech (kavya_hi_conversational)...")
+    # 1. Live Hindi TTS (kavya_hi_conversational) with "आप कैसे हैं?"
+    print("  Calling Sarvam live API: Hindi Text-to-Speech (kavya_hi_conversational) for 'आप कैसे हैं?'...")
     res_hi = await client.post(
         "/api/text-to-speech",
-        json={"text": "आपको दर्द कहाँ हो रहा है?", "language_code": "hi-IN"},
+        json={"text": "आप कैसे हैं?", "language_code": "hi-IN"},
     )
     passed_hi = (
         res_hi.status_code == 200
@@ -174,7 +208,7 @@ async def run_tts_live_tests(client: httpx.AsyncClient):
         and res_hi.content[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2", b"ID")
     )
     log_test(
-        "Live Hindi TTS (hi-IN, kavya_hi_conversational)",
+        "Live Hindi TTS (hi-IN, kavya_hi_conversational, 'आप कैसे हैं?')",
         passed_hi,
         f"(Status: {res_hi.status_code}, Bytes: {len(res_hi.content)}, X-Request-ID: {res_hi.headers.get('x-request-id')})"
     )
