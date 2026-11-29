@@ -100,6 +100,8 @@ def get_db() -> Generator[Session | None, None, None]:
         db.close()
 
 
+from app.database.migrations import migrate_prescriptions_table
+
 __all__ = [
     "Base",
     "engine",
@@ -109,4 +111,5 @@ __all__ = [
     "save_record",
     "normalize_database_url",
     "check_db_connection",
+    "migrate_prescriptions_table",
 ]

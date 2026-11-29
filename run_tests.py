@@ -4,6 +4,7 @@ import sys
 import time
 
 from tests.unit.test_general import run_general_tests
+from tests.unit.test_prescription import run_prescription_unit_tests
 from tests.unit.test_speech import run_speech_unit_tests
 from tests.unit.test_translation import run_translation_unit_tests
 from tests.unit.test_tts import run_tts_unit_tests
@@ -58,6 +59,12 @@ Examples:
         await run_tts_unit_tests()
     except Exception as exc:
         print(f"\n[FAIL] Text-to-Speech unit tests encountered an error: {exc}")
+        unit_failed = True
+
+    try:
+        await run_prescription_unit_tests()
+    except Exception as exc:
+        print(f"\n[FAIL] Prescription unit tests encountered an error: {exc}")
         unit_failed = True
 
     if unit_failed:

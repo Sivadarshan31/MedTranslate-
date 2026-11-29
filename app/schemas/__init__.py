@@ -149,6 +149,16 @@ class ErrorResponse(BaseModel):
     detail: str = Field(..., description="Detailed error explanation", examples=["Audio duration exceeds the 30-second limit."])
 
 
+from app.schemas.prescription import (
+    MedicationItem,
+    PrescriptionApproveRequest,
+    PrescriptionGenerateRequest,
+    PrescriptionListResponse,
+    PrescriptionRejectRequest,
+    PrescriptionResponse,
+)
+
+
 __all__ = [
     "RootResponse",
     "HealthResponse",
@@ -166,4 +176,10 @@ __all__ = [
     "TranslationHistoryItem",
     "TTSHistoryItem",
     "ErrorResponse",
+    "MedicationItem",
+    "PrescriptionGenerateRequest",
+    "PrescriptionApproveRequest",
+    "PrescriptionRejectRequest",
+    "PrescriptionResponse",
+    "PrescriptionListResponse",
 ]

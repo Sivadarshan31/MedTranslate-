@@ -29,6 +29,9 @@ class ConsultationSession(Base):
     tts_records: Mapped[list["TextToSpeechRecord"]] = relationship(
         back_populates="session", cascade="all, delete-orphan"
     )
+    prescriptions: Mapped[list["Prescription"]] = relationship(
+        "Prescription", back_populates="session", cascade="all, delete-orphan"
+    )
 
 
 class SpeechTranscription(Base):
@@ -95,9 +98,12 @@ class TextToSpeechRecord(Base):
     session: Mapped[Optional["ConsultationSession"]] = relationship(back_populates="tts_records")
 
 
+from app.models.prescription import Prescription
+
 __all__ = [
     "ConsultationSession",
     "SpeechTranscription",
     "TranslationRecord",
     "TextToSpeechRecord",
+    "Prescription",
 ]

@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.database import check_db_connection, init_db
 from app.routes.history import router as history_router
+from app.routes.prescription import router as prescription_router
 from app.routes.speech import router as speech_router
 from app.routes.translation import router as translation_router
 from app.routes.tts import router as tts_router
@@ -45,6 +46,7 @@ app.add_middleware(
 app.include_router(translation_router)
 app.include_router(speech_router)
 app.include_router(tts_router)
+app.include_router(prescription_router)
 app.include_router(history_router)
 
 

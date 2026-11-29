@@ -29,6 +29,12 @@ class Settings(BaseSettings):
     SARVAM_TTS_SPEAKER_EN: str = "simran_en_customer"
     MAX_TTS_TEXT_LENGTH: int = 2500
 
+    # Ollama AI Prescription Generation settings
+    OLLAMA_BASE_URL: str = "http://localhost:11434"
+    OLLAMA_MODEL: str = "qwen2.5:1.5b"
+    OLLAMA_TIMEOUT_SECONDS: float = 30.0
+    MAX_PRESCRIPTION_TEXT_LENGTH: int = 4000
+
     # Allowed CORS origins
     CORS_ORIGINS: Union[list[str], str] = [
         "http://localhost:3000",

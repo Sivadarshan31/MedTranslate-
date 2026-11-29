@@ -55,7 +55,8 @@ async def run_general_tests():
         assert "/api/speech-to-text" in spec.get("paths", {})
         assert "/api/translate/text" in spec.get("paths", {})
         assert "/api/text-to-speech" in spec.get("paths", {})
-        print("  [PASS] GET /openapi.json -> 200 OK (Schema contains STT, Translation, and TTS paths)")
+        assert "/api/prescription/generate" in spec.get("paths", {})
+        print("  [PASS] GET /openapi.json -> 200 OK (Schema contains STT, Translation, TTS, and Prescription paths)")
 
         # 5. Database graceful fallback when unconfigured
         with patch.object(db_module, "SessionLocal", None):

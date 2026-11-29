@@ -1,0 +1,452 @@
+import json
+import logging
+import re
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+import httpx
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.database import save_record
+from app.models.prescription import Prescription
+from app.schemas.prescription import (
+    MedicationItem,
+    PrescriptionApproveRequest,
+    PrescriptionRejectRequest,
+    PrescriptionResponse,
+)
+
+logger = logging.getLogger(__name__)
+
+ALPHABETIC_CHAR_PATTERN = re.compile(r"[a-zA-Z\u0900-\u097F]")
+
+
+class PrescriptionServiceException(Exception):
+    """Base exception for prescription service operations."""
+    pass
+
+
+class PrescriptionValidationError(PrescriptionServiceException):
+    """Raised when doctor notes or prescription parameters fail validation."""
+    pass
+
+
+class PrescriptionConnectionError(PrescriptionServiceException):
+    """Raised when Ollama local API is unreachable."""
+    pass
+
+
+class PrescriptionTimeoutError(PrescriptionServiceException):
+    """Raised when Ollama local API times out."""
+    pass
+
+
+class PrescriptionModelNotFoundError(PrescriptionServiceException):
+    """Raised when the specified model is not installed in Ollama."""
+    pass
+
+
+class PrescriptionAPIError(PrescriptionServiceException):
+    """Raised when Ollama returns an error response."""
+    pass
+
+
+class PrescriptionGenerationError(PrescriptionServiceException):
+    """Raised when the model output cannot be parsed or validated."""
+    pass
+
+
+class PrescriptionNotFoundError(PrescriptionServiceException):
+    """Raised when a requested prescription record does not exist in the database."""
+    pass
+
+
+def validate_doctor_notes(doctor_notes: str) -> None:
+    """
+    Validates input doctor consultation notes before processing.
+    """
+    if not doctor_notes or not doctor_notes.strip():
+        raise PrescriptionValidationError("Doctor notes cannot be empty or contain only whitespace.")
+
+    max_len = settings.MAX_PRESCRIPTION_TEXT_LENGTH
+    if len(doctor_notes) > max_len:
+        raise PrescriptionValidationError(
+            f"Doctor notes length ({len(doctor_notes)} characters) exceeds maximum allowed limit of {max_len} characters."
+        )
+
+    if not ALPHABETIC_CHAR_PATTERN.search(doctor_notes):
+        raise PrescriptionValidationError(
+            "Doctor notes must contain meaningful alphabetic text (English or Hindi)."
+        )
+
+
+def build_prescription_prompt(doctor_notes: str) -> tuple[str, str]:
+    """
+    Constructs the system prompt and user prompt enforcing strict medical safety rules.
+    """
+    system_prompt = (
+        "You are an expert clinical documentation assistant for a physician.\n"
+        "Your task is to extract ONLY explicitly stated medical information from the doctor's consultation notes.\n\n"
+        "MANDATORY MEDICAL SAFETY RULES:\n"
+        "1. Extract ONLY information explicitly stated by the doctor. NEVER guess, assume, or fabricate any diagnosis, medicine, dosage, frequency, or duration.\n"
+        "2. If dosage, frequency, or duration is missing or unclear for any medication, you MUST set that field value to exactly 'Needs clarification'.\n"
+        "3. If diagnosis is not explicitly mentioned by the doctor, set diagnosis to 'Needs clarification'.\n"
+        "4. If patient symptoms are not explicitly mentioned by the doctor, return an empty symptoms list: [].\n"
+        "5. NEVER generate independent medical recommendations, extra drugs, or unprompted clinical advice.\n"
+        "6. Output MUST be a valid JSON object matching the requested schema."
+    )
+
+    user_prompt = (
+        f"Doctor's Consultation Notes:\n\"\"\"\n{doctor_notes.strip()}\n\"\"\"\n\n"
+        "Extract the information into the following JSON schema:\n"
+        "{\n"
+        '  "diagnosis": "Doctor stated diagnosis or \'Needs clarification\'",\n'
+        '  "symptoms": ["List of explicitly mentioned symptoms, or [] if none"],\n'
+        '  "medications": [\n'
+        "    {\n"
+        '      "name": "Medication name",\n'
+        '      "dosage": "Dosage (e.g. 650mg, 10ml) or \'Needs clarification\'",\n'
+        '      "frequency": "Frequency (e.g. Twice daily, Once a day) or \'Needs clarification\'",\n'
+        '      "duration": "Duration (e.g. 5 days, 1 week) or \'Needs clarification\'",\n'
+        '      "instructions": "Specific instructions (e.g. After meals) or \'None specified\'"\n'
+        "    }\n"
+        "  ],\n"
+        '  "advice_and_instructions": ["Non-pharmacological advice stated by the doctor"],\n'
+        '  "clarifications_needed": ["List of any missing dosages, durations, or unclear points"]\n'
+        "}\n\n"
+        "Return ONLY the raw JSON object."
+    )
+
+    return system_prompt, user_prompt
+
+
+def normalize_prescription_data(raw_data: Any, doctor_notes: str) -> dict[str, Any]:
+    """
+    Safely normalizes and validates JSON generated by Qwen 2.5, ensuring full schema compliance.
+    """
+    if not isinstance(raw_data, dict):
+        raise PrescriptionGenerationError("Model response is not a valid JSON dictionary.")
+
+    # 1. Normalize diagnosis
+    diagnosis = raw_data.get("diagnosis")
+    if not diagnosis or not str(diagnosis).strip() or str(diagnosis).strip().lower() in ("none", "null", "unknown"):
+        diagnosis = "Needs clarification"
+    else:
+        diagnosis = str(diagnosis).strip()
+
+    # 2. Normalize symptoms (must be empty list if none stated)
+    raw_symptoms = raw_data.get("symptoms", [])
+    symptoms: list[str] = []
+    if isinstance(raw_symptoms, list):
+        symptoms = [str(s).strip() for s in raw_symptoms if s and str(s).strip()]
+    elif isinstance(raw_symptoms, str) and raw_symptoms.strip():
+        symptoms = [raw_symptoms.strip()]
+
+    # 3. Normalize medications
+    raw_meds = raw_data.get("medications", [])
+    medications: list[dict[str, Any]] = []
+    clarifications: list[str] = []
+
+    if isinstance(raw_meds, list):
+        for med in raw_meds:
+            if isinstance(med, dict):
+                name = str(med.get("name", "")).strip() or "Unnamed medication"
+                dosage = str(med.get("dosage", "")).strip() or "Needs clarification"
+                frequency = str(med.get("frequency", "")).strip() or "Needs clarification"
+                duration = str(med.get("duration", "")).strip() or "Needs clarification"
+                instructions = str(med.get("instructions", "")).strip() or "None specified"
+
+                # Standardize missing values
+                if dosage.lower() in ("none", "null", "unknown", "n/a", ""):
+                    dosage = "Needs clarification"
+                if frequency.lower() in ("none", "null", "unknown", "n/a", ""):
+                    frequency = "Needs clarification"
+                if duration.lower() in ("none", "null", "unknown", "n/a", ""):
+                    duration = "Needs clarification"
+
+                # Check if clarifications are needed
+                if dosage == "Needs clarification":
+                    clarifications.append(f"Dosage for {name} is not specified.")
+                if frequency == "Needs clarification":
+                    clarifications.append(f"Frequency for {name} is not specified.")
+                if duration == "Needs clarification":
+                    clarifications.append(f"Duration for {name} is not specified.")
+
+                medications.append({
+                    "name": name,
+                    "dosage": dosage,
+                    "frequency": frequency,
+                    "duration": duration,
+                    "instructions": instructions,
+                })
+            elif isinstance(med, str) and med.strip():
+                medications.append({
+                    "name": med.strip(),
+                    "dosage": "Needs clarification",
+                    "frequency": "Needs clarification",
+                    "duration": "Needs clarification",
+                    "instructions": "None specified",
+                })
+                clarifications.append(f"Dosage, frequency, and duration for {med.strip()} need clarification.")
+
+    # 4. Normalize advice_and_instructions
+    raw_advice = raw_data.get("advice_and_instructions", [])
+    advice: list[str] = []
+    if isinstance(raw_advice, list):
+        advice = [str(a).strip() for a in raw_advice if a and str(a).strip()]
+    elif isinstance(raw_advice, str) and raw_advice.strip():
+        advice = [raw_advice.strip()]
+
+    # 5. Merge model clarifications with detected missing fields
+    raw_clarifications = raw_data.get("clarifications_needed", [])
+    if isinstance(raw_clarifications, list):
+        for c in raw_clarifications:
+            clean_c = str(c).strip()
+            if clean_c and clean_c not in clarifications and clean_c.lower() not in ("none", "null", "[]"):
+                clarifications.append(clean_c)
+
+    return {
+        "doctor_notes": doctor_notes.strip(),
+        "diagnosis": diagnosis,
+        "symptoms": symptoms,
+        "medications": medications,
+        "advice_and_instructions": advice,
+        "clarifications_needed": clarifications,
+        "approval_status": "PENDING_REVIEW",
+    }
+
+
+async def generate_prescription_draft(
+    doctor_notes: str,
+    client: Optional[httpx.AsyncClient] = None,
+) -> dict[str, Any]:
+    """
+    Communicates with Ollama asynchronously to generate a structured prescription draft.
+    Returns normalized prescription data with 'PENDING_REVIEW' status.
+    """
+    validate_doctor_notes(doctor_notes)
+
+    system_prompt, user_prompt = build_prescription_prompt(doctor_notes)
+
+    payload = {
+        "model": settings.OLLAMA_MODEL,
+        "system": system_prompt,
+        "prompt": user_prompt,
+        "format": "json",
+        "stream": False,
+        "options": {
+            "temperature": 0.0,
+        },
+    }
+
+    url = f"{settings.OLLAMA_BASE_URL.rstrip('/')}/api/generate"
+    timeout = settings.OLLAMA_TIMEOUT_SECONDS
+
+    async def _post_request(http_client: httpx.AsyncClient):
+        logger.info(
+            "Calling Ollama (%s at %s) for prescription generation (length=%d chars)...",
+            settings.OLLAMA_MODEL,
+            url,
+            len(doctor_notes),
+        )
+        try:
+            response = await http_client.post(url, json=payload, timeout=timeout)
+        except (httpx.ConnectError, httpx.NetworkError) as exc:
+            logger.error("Failed to connect to Ollama at %s: %s", url, exc)
+            raise PrescriptionConnectionError(
+                f"Ollama service is unreachable at {settings.OLLAMA_BASE_URL}. Please ensure Ollama is running."
+            ) from exc
+        except httpx.TimeoutException as exc:
+            logger.error("Ollama request timed out after %.1f seconds: %s", timeout, exc)
+            raise PrescriptionTimeoutError(
+                f"Prescription generation timed out after {timeout:.0f} seconds while communicating with Ollama."
+            ) from exc
+
+        if response.status_code == 404:
+            logger.error("Ollama model '%s' was not found (404).", settings.OLLAMA_MODEL)
+            raise PrescriptionModelNotFoundError(
+                f"Model '{settings.OLLAMA_MODEL}' is not installed or available in Ollama."
+            )
+        elif response.status_code != 200:
+            logger.error("Ollama returned HTTP %d: %s", response.status_code, response.text[:200])
+            raise PrescriptionAPIError(
+                f"Ollama service returned an error (HTTP {response.status_code})."
+            )
+
+        try:
+            body = response.json()
+        except Exception as exc:
+            logger.error("Failed to parse JSON response envelope from Ollama: %s", exc)
+            raise PrescriptionGenerationError("Ollama returned an unparseable response envelope.") from exc
+
+        raw_content = body.get("response", "")
+        if not raw_content or not raw_content.strip():
+            logger.error("Ollama returned an empty response string.")
+            raise PrescriptionGenerationError("Model returned an empty response.")
+
+        try:
+            parsed_data = json.loads(raw_content)
+        except json.JSONDecodeError as exc:
+            logger.error("Failed to decode model JSON output: %s. Content: %s", exc, raw_content[:200])
+            raise PrescriptionGenerationError("Model generated invalid JSON output.") from exc
+
+        return normalize_prescription_data(parsed_data, doctor_notes)
+
+    if client is not None:
+        return await _post_request(client)
+    else:
+        async with httpx.AsyncClient(timeout=timeout) as temp_client:
+            return await _post_request(temp_client)
+
+
+def create_prescription_record(
+    db: Optional[Session],
+    session_id: Optional[int],
+    data: dict[str, Any],
+) -> Prescription:
+    """
+    Persists an initial prescription draft with PENDING_REVIEW status to the database.
+    """
+    record = Prescription(
+        session_id=session_id,
+        doctor_notes=data["doctor_notes"],
+        diagnosis=data["diagnosis"],
+        symptoms=data.get("symptoms", []),
+        medications=data.get("medications", []),
+        advice_and_instructions=data.get("advice_and_instructions", []),
+        clarifications_needed=data.get("clarifications_needed", []),
+        approval_status="PENDING_REVIEW",
+    )
+    save_record(db, record)
+    return record
+
+
+def approve_prescription_record(
+    db: Optional[Session],
+    prescription_id: int,
+    approval_data: PrescriptionApproveRequest,
+) -> Prescription:
+    """
+    Allows the physician to review, update, and approve a prescription draft.
+    Enforces that only explicit doctor action sets approval_status to 'APPROVED'.
+    """
+    if db is None:
+        raise PrescriptionAPIError("Database is not configured; cannot update prescription approval status.")
+
+    record = db.query(Prescription).filter(Prescription.id == prescription_id).first()
+    if not record:
+        raise PrescriptionNotFoundError(f"Prescription with ID {prescription_id} was not found.")
+
+    if record.approval_status == "APPROVED":
+        raise PrescriptionValidationError(f"Prescription with ID {prescription_id} has already been approved.")
+
+    # Doctor review and corrections
+    if approval_data.diagnosis is not None and approval_data.diagnosis.strip():
+        record.diagnosis = approval_data.diagnosis.strip()
+
+    if approval_data.medications is not None:
+        record.medications = [m.model_dump() for m in approval_data.medications]
+
+    if approval_data.advice_and_instructions is not None:
+        record.advice_and_instructions = [
+            a.strip() for a in approval_data.advice_and_instructions if a and a.strip()
+        ]
+
+    if approval_data.doctor_notes is not None and approval_data.doctor_notes.strip():
+        record.doctor_notes = approval_data.doctor_notes.strip()
+
+    # Clear unresolved clarifications if doctor confirmed details
+    record.clarifications_needed = []
+    record.approval_status = "APPROVED"
+    record.approved_at = datetime.now(timezone.utc)
+
+    db.commit()
+    db.refresh(record)
+    logger.info("Prescription ID %d approved by physician at %s", record.id, record.approved_at)
+    return record
+
+
+def reject_prescription_record(
+    db: Optional[Session],
+    prescription_id: int,
+    reject_data: Optional[PrescriptionRejectRequest] = None,
+) -> Prescription:
+    """
+    Rejects a prescription draft upon physician review.
+    """
+    if db is None:
+        raise PrescriptionAPIError("Database is not configured; cannot update prescription rejection status.")
+
+    record = db.query(Prescription).filter(Prescription.id == prescription_id).first()
+    if not record:
+        raise PrescriptionNotFoundError(f"Prescription with ID {prescription_id} was not found.")
+
+    if record.approval_status == "APPROVED":
+        raise PrescriptionValidationError(f"Prescription with ID {prescription_id} is already approved and cannot be rejected.")
+
+    record.approval_status = "REJECTED"
+    db.commit()
+    db.refresh(record)
+    logger.info("Prescription ID %d marked as REJECTED", record.id)
+    return record
+
+
+def get_prescription_by_id(db: Optional[Session], prescription_id: int) -> Prescription:
+    """
+    Retrieves a single prescription by its primary key ID.
+    """
+    if db is None:
+        raise PrescriptionAPIError("Database is not configured; cannot retrieve prescription.")
+
+    record = db.query(Prescription).filter(Prescription.id == prescription_id).first()
+    if not record:
+        raise PrescriptionNotFoundError(f"Prescription with ID {prescription_id} was not found.")
+    return record
+
+
+def get_prescriptions_by_session(
+    db: Optional[Session],
+    session_id: int,
+    include_pending: bool = False,
+) -> list[Prescription]:
+    """
+    Retrieves all prescriptions associated with a consultation session.
+    By default, does not expose unapproved drafts as approved prescriptions.
+    """
+    if db is None:
+        raise PrescriptionAPIError("Database is not configured; cannot retrieve session prescriptions.")
+
+    query = db.query(Prescription).filter(Prescription.session_id == session_id)
+    if not include_pending:
+        # Per requirement: "Do not expose unapproved drafts as approved prescriptions"
+        query = query.filter(Prescription.approval_status == "APPROVED")
+
+    return query.order_by(Prescription.created_at.desc()).all()
+
+
+def format_prescription_response(record: Prescription) -> PrescriptionResponse:
+    """
+    Helper to convert a Prescription ORM model instance into a PrescriptionResponse schema.
+    """
+    # Parse medication items
+    med_items = []
+    for m in (record.medications or []):
+        if isinstance(m, dict):
+            med_items.append(MedicationItem(**m))
+        elif isinstance(m, MedicationItem):
+            med_items.append(m)
+
+    return PrescriptionResponse(
+        id=record.id,
+        session_id=record.session_id,
+        doctor_notes=record.doctor_notes,
+        diagnosis=record.diagnosis,
+        symptoms=record.symptoms or [],
+        medications=med_items,
+        advice_and_instructions=record.advice_and_instructions or [],
+        clarifications_needed=record.clarifications_needed or [],
+        approval_status=record.approval_status,
+        created_at=record.created_at,
+        approved_at=record.approved_at,
+    )
