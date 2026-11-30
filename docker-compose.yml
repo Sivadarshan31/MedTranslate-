@@ -1,0 +1,31 @@
+services:
+  meditranslate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: meditranslate-app
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      # Points container to Ollama running on the host machine; override in .env if remote
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  # Optional local Ollama container:
+  # Run with: docker compose --profile with-ollama up --build
+  ollama:
+    image: ollama/ollama:latest
+    container_name: meditranslate-ollama
+    profiles: ["with-ollama"]
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+
+volumes:
+  ollama_data:

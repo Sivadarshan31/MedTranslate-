@@ -1,7 +1,9 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from app.core.config import settings
 from app.database import check_db_connection, init_db
@@ -48,6 +50,11 @@ app.include_router(speech_router)
 app.include_router(tts_router)
 app.include_router(prescription_router)
 app.include_router(history_router)
+
+# Serve React Frontend UI at /ui
+FRONTEND_DIST_DIR = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+if FRONTEND_DIST_DIR.is_dir():
+    app.mount("/ui", StaticFiles(directory=str(FRONTEND_DIST_DIR), html=True), name="frontend")
 
 
 @app.get(

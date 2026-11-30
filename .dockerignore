@@ -1,0 +1,26 @@
+# Virtual environments & Python cache
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Node / Frontend build artifacts
+frontend/node_modules/
+frontend/dist/
+
+# Environment & secrets (pass at runtime via --env-file or docker-compose)
+.env
+.env.local
+
+# Git & IDE
+.git/
+.gitignore
+.vscode/
+.idea/
+
+# Tests & docs
+tests/
+README.md
+run_tests.py
+verify_api.py
